@@ -2,8 +2,8 @@ pipeline {
     agent any
 
     environment {
-        REGISTRY = '192.168.56.104'
-        FE_IMAGE = "${REGISTRY}/demo/repairshop-frontend"
+        REGISTRY = '42.96.2.233:30002'
+        FE_IMAGE = "${REGISTRY}/repair_shop_management/repairshop-frontend"
         FE_TAG   = "5.0.${BUILD_NUMBER}"
     }
 
