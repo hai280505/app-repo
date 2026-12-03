@@ -4,12 +4,23 @@ pipeline {
     environment {
         REGISTRY = '42.96.2.233:30002'
         FE_IMAGE = "${REGISTRY}/repair_shop_management/repairshop-frontend"
-        FE_TAG   = "5.0.${BUILD_NUMBER}"
+        VERSION  = "v5.0.${BUILD_NUMBER}"
     }
 
     stages {
         stage('Check Docker') {
             steps { sh 'docker version' }
+        }
+
+        stage('Set image tag') {
+            steps {
+                script {
+                    def date = sh(script: 'date +%d%m%Y', returnStdout: true).trim()
+                    def hash = sh(script: 'git rev-parse --short=7 HEAD', returnStdout: true).trim()
+                    env.FE_TAG = "${date}_${hash}_${env.VERSION}"
+                    echo "Image tag: ${env.FE_TAG}"
+                }
+            }
         }
 
         stage('Build frontend') {
