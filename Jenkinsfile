@@ -1,5 +1,18 @@
 pipeline {
-    agent any
+    agent {
+        kubernetes {
+            yaml '''
+apiVersion: v1
+kind: Pod
+spec:
+  containers:
+  - name: kaniko
+    image: gcr.io/kaniko-project/executor:debug
+    command: ["/busybox/cat"]
+    tty: true
+'''
+        }
+    }
 
     environment {
         REGISTRY = '42.96.2.233:30002'
@@ -8,42 +21,27 @@ pipeline {
     }
 
     stages {
-        stage('Check Docker') {
-            steps { sh 'docker version' }
-        }
-
-        stage('Set image tag') {
+        stage('Build & Push frontend') {
             steps {
-                script {
-                    def date = sh(script: 'date +%d%m%Y', returnStdout: true).trim()
-                    def hash = sh(script: 'git rev-parse --short=7 HEAD', returnStdout: true).trim()
-                    env.FE_TAG = "${date}_${hash}_${env.VERSION}"
-                    echo "Image tag: ${env.FE_TAG}"
+                container('kaniko') {
+                    withCredentials([usernamePassword(credentialsId: 'harbor-cred',
+                                                      usernameVariable: 'REG_USER',
+                                                      passwordVariable: 'REG_PASS')]) {
+                        sh '''
+                            DATE=$(date +%d%m%Y)
+                            HASH=$(echo "$GIT_COMMIT" | cut -c1-7)
+                            TAG="${DATE}_${HASH}_${VERSION}"
+                            AUTH=$(printf "%s:%s" "$REG_USER" "$REG_PASS" | base64 | tr -d '\n')
+                            echo "{\\"auths\\":{\\"$REGISTRY\\":{\\"auth\\":\\"$AUTH\\"}}}" > /kaniko/.docker/config.json
+                            /kaniko/executor \
+                              --context "$WORKSPACE/repair-shop-frontend" \
+                              --dockerfile Dockerfile \
+                              --destination "$FE_IMAGE:$TAG" \
+                              --insecure --skip-tls-verify
+                        '''
+                    }
                 }
             }
         }
-
-        stage('Build frontend') {
-            steps {
-                dir('repair-shop-frontend') {
-                    sh 'docker build -t $FE_IMAGE:$FE_TAG .'
-                }
-            }
-        }
-
-        stage('Push frontend to Harbor') {
-            steps {
-                withCredentials([usernamePassword(credentialsId: 'harbor-cred',
-                                                  usernameVariable: 'REG_USER',
-                                                  passwordVariable: 'REG_PASS')]) {
-                    sh 'echo "$REG_PASS" | docker login $REGISTRY -u "$REG_USER" --password-stdin'
-                    sh 'docker push $FE_IMAGE:$FE_TAG'
-                }
-            }
-        }
-    }
-
-    post {
-        always { sh 'docker logout $REGISTRY' }
     }
 }
